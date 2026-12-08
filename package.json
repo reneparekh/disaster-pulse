@@ -7,12 +7,16 @@
     "dev": "tsx server.ts",
     "start": "tsx server.ts",
     "build": "vite build",
+    "vercel-build": "npm run build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "build:mobile": "bash scripts/build-mobile.sh",
     "cap:android": "npx cap open android",
-    "cap:ios": "npx cap open ios"
+    "cap:ios": "npx cap open ios",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:bug-exploration": "vitest run tests/vercel-deployment.bug-exploration.test.ts"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.0",
@@ -45,12 +49,17 @@
   "devDependencies": {
     "@types/express": "^4.17.21",
     "@types/node": "^22.14.0",
+    "@types/node-fetch": "^2.6.13",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "@vitest/ui": "^5.1.2",
     "autoprefixer": "^10.4.21",
     "esbuild": "^0.28.2",
+    "fast-check": "^4.11.0",
+    "node-fetch": "^2.7.0",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
   }
 }
