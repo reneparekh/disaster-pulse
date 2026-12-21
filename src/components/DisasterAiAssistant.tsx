@@ -33,9 +33,39 @@ interface ChatMessage {
 }
 
 type AssistantRole = 'commander' | 'medic' | 'evacuation';
-type AssistantModel = 'gemini-3.5-flash' | 'gemini-3.1-pro-preview' | 'gemini-3.1-flash-lite';
+type AssistantProvider = 'gemini' | 'openai' | 'anthropic';
+type AssistantModel =
+  | 'gemini-3.5-flash'
+  | 'gemini-3.1-pro-preview'
+  | 'gemini-3.1-flash-lite'
+  | 'gpt-6-luna'
+  | 'gpt-6.3-astra'
+  | 'claude-haiku-5-5'
+  | 'claude-sonnet-5-5';
 type ResponseLanguage = 'en' | 'es' | 'fr' | 'hi' | 'ar';
 type GroundingMode = 'search' | 'maps';
+
+const PROVIDER_LABELS: Record<AssistantProvider, string> = {
+  gemini: 'Gemini',
+  openai: 'OpenAI',
+  anthropic: 'Claude',
+};
+
+const MODEL_OPTIONS: Record<AssistantProvider, Array<{ value: AssistantModel; label: string }>> = {
+  gemini: [
+    { value: 'gemini-3.5-flash', label: 'Gemini 3.5 Flash' },
+    { value: 'gemini-3.1-pro-preview', label: 'Gemini 3.1 Pro' },
+    { value: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash Lite' },
+  ],
+  openai: [
+    { value: 'gpt-6-luna', label: 'GPT-6 Luna (efficient)' },
+    { value: 'gpt-6.3-astra', label: 'GPT-6.3 Astra (advanced)' },
+  ],
+  anthropic: [
+    { value: 'claude-haiku-5-5', label: 'Claude Haiku 5.5 (fast)' },
+    { value: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' },
+  ],
+};
 
 const RESPONSE_LANGUAGES: Array<{ code: ResponseLanguage; label: string }> = [
   { code: 'en', label: 'English' },
@@ -57,6 +87,7 @@ export const DisasterAiAssistant: React.FC = () => {
   const [inputQuery, setInputQuery] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [role, setRole] = useState<AssistantRole>('commander');
+  const [provider, setProvider] = useState<AssistantProvider>('gemini');
   const [model, setModel] = useState<AssistantModel>('gemini-3.5-flash');
   const [responseLanguage, setResponseLanguage] = useState<ResponseLanguage>(() => {
     try {
@@ -232,6 +263,7 @@ export const DisasterAiAssistant: React.FC = () => {
         body: JSON.stringify({
           message: text,
           history,
+          provider,
           model,
           role,
           responseLanguage,
@@ -257,7 +289,7 @@ export const DisasterAiAssistant: React.FC = () => {
       }
 
       if (!res.ok) {
-        throw new Error(data.error || 'Failed to receive Gemini response.');
+        throw new Error(data.error || `Failed to receive a ${PROVIDER_LABELS[provider]} response.`);
       }
 
       const botMsg: ChatMessage = {
@@ -376,15 +408,35 @@ export const DisasterAiAssistant: React.FC = () => {
 
           <div className="flex flex-wrap items-end gap-2">
             <label className="flex flex-col gap-1 text-[10px] font-semibold text-slate-500">
+              AI provider
+              <select
+                value={provider}
+                onChange={(e) => {
+                  const nextProvider = e.target.value as AssistantProvider;
+                  setProvider(nextProvider);
+                  setModel(MODEL_OPTIONS[nextProvider][0].value);
+                  if (nextProvider !== 'gemini') {
+                    setUseMaps(false);
+                    setUseSearch(false);
+                  }
+                }}
+                className="h-9 min-w-[125px] rounded-xl border border-slate-700 bg-slate-950 px-2.5 text-[11px] text-slate-200 outline-none transition focus:border-amber-400 focus:ring-2 focus:ring-amber-400/20"
+              >
+                <option value="gemini">Gemini</option>
+                <option value="openai">OpenAI</option>
+                <option value="anthropic">Claude (Anthropic)</option>
+              </select>
+            </label>
+            <label className="flex flex-col gap-1 text-[10px] font-semibold text-slate-500">
               AI model
               <select
                 value={model}
                 onChange={(e) => setModel(e.target.value as AssistantModel)}
-                className="h-9 min-w-[145px] rounded-xl border border-slate-700 bg-slate-950 px-2.5 text-[11px] text-slate-200 outline-none transition focus:border-amber-400 focus:ring-2 focus:ring-amber-400/20"
+                className="h-9 min-w-[170px] rounded-xl border border-slate-700 bg-slate-950 px-2.5 text-[11px] text-slate-200 outline-none transition focus:border-amber-400 focus:ring-2 focus:ring-amber-400/20"
               >
-                <option value="gemini-3.5-flash">Gemini 3.5 Flash</option>
-                <option value="gemini-3.1-pro-preview">Gemini 3.1 Pro</option>
-                <option value="gemini-3.1-flash-lite">Gemini 3.1 Flash Lite</option>
+                {MODEL_OPTIONS[provider].map(option => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
               </select>
             </label>
             <label className="flex flex-col gap-1 text-[10px] font-semibold text-slate-500" htmlFor="assistant-response-language">
@@ -398,6 +450,9 @@ export const DisasterAiAssistant: React.FC = () => {
                 {RESPONSE_LANGUAGES.map(language => <option key={language.code} value={language.code}>{language.label}</option>)}
               </select>
             </label>
+            <p className="basis-full text-[10px] text-slate-500">
+              OpenAI and Claude require their own server API keys and may incur separate usage charges.
+            </p>
           </div>
         </div>
       </header>
@@ -421,20 +476,25 @@ export const DisasterAiAssistant: React.FC = () => {
             }`}
           >
             <Search className="w-3 h-3" />
-            <span>Google Search Grounding</span>
+            <span>{provider === 'gemini' ? 'Google Search Grounding' : 'Web Search Grounding'}</span>
           </button>
 
           {/* Google Maps Grounding Toggle */}
           <button
+            disabled={provider !== 'gemini'}
             onClick={() => {
+              if (provider !== 'gemini') return;
               setUseMaps(!useMaps);
               if (!useMaps) setUseSearch(false);
             }}
             aria-pressed={useMaps}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
-              useMaps
-                ? 'bg-sky-950/50 text-sky-300 border-sky-500/40'
-                : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-slate-200'
+            title={provider === 'gemini' ? 'Google Maps grounding' : 'Google Maps grounding is available with Gemini'}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
+              provider !== 'gemini'
+                ? 'cursor-not-allowed border-slate-800 bg-slate-950 text-slate-600'
+                : useMaps
+                  ? 'cursor-pointer bg-sky-950/50 text-sky-300 border-sky-500/40'
+                  : 'cursor-pointer bg-slate-900 text-slate-400 border-slate-800 hover:text-slate-200'
             }`}
           >
             <MapPin className="w-3 h-3" />
@@ -537,8 +597,9 @@ export const DisasterAiAssistant: React.FC = () => {
             {samplePrompts.map(({ title, prompt, detail, grounding }) => (
               <button
                 key={title}
+                disabled={grounding === 'maps' && provider !== 'gemini'}
                 onClick={() => handleSendMessage(prompt, grounding)}
-                className="group rounded-xl border border-slate-800 bg-slate-900/60 p-3 text-left transition hover:border-amber-400/40 hover:bg-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                className="group rounded-xl border border-slate-800 bg-slate-900/60 p-3 text-left transition hover:border-amber-400/40 hover:bg-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <span className="block text-xs font-semibold text-slate-200 group-hover:text-amber-200">{title}</span>
                 <span className="mt-1 block text-[10px] leading-relaxed text-slate-500">{detail}</span>
