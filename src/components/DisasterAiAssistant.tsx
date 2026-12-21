@@ -35,6 +35,7 @@ interface ChatMessage {
 type AssistantRole = 'commander' | 'medic' | 'evacuation';
 type AssistantModel = 'gemini-3.5-flash' | 'gemini-3.1-pro-preview' | 'gemini-3.1-flash-lite';
 type ResponseLanguage = 'en' | 'es' | 'fr' | 'hi' | 'ar';
+type GroundingMode = 'search' | 'maps';
 
 const RESPONSE_LANGUAGES: Array<{ code: ResponseLanguage; label: string }> = [
   { code: 'en', label: 'English' },
@@ -180,9 +181,16 @@ export const DisasterAiAssistant: React.FC = () => {
   };
 
   // Submit User Message to Gemini
-  const handleSendMessage = async (textToSend?: string) => {
+  const handleSendMessage = async (textToSend?: string, groundingMode?: GroundingMode) => {
     const text = (textToSend || inputQuery).trim();
     if (!text || isLoading) return;
+
+    const shouldUseMaps = groundingMode ? groundingMode === 'maps' : useMaps;
+    const shouldUseSearch = groundingMode ? groundingMode === 'search' : useSearch;
+    if (groundingMode) {
+      setUseMaps(shouldUseMaps);
+      setUseSearch(shouldUseSearch);
+    }
 
     const userMsg: ChatMessage = {
       id: `usr-${Date.now()}`,
@@ -198,7 +206,7 @@ export const DisasterAiAssistant: React.FC = () => {
     try {
       // Optional: Get user geolocation for Google Maps Grounding
       let userLocation: { latitude: number; longitude: number } | undefined;
-      if (useMaps && 'geolocation' in navigator) {
+      if (shouldUseMaps && 'geolocation' in navigator) {
         try {
           const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
             navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 3000 });
@@ -227,8 +235,8 @@ export const DisasterAiAssistant: React.FC = () => {
           model,
           role,
           responseLanguage,
-          useSearch: useSearch && !useMaps,
-          useMaps,
+          useSearch: shouldUseSearch && !shouldUseMaps,
+          useMaps: shouldUseMaps,
           userLocation,
         }),
       });
@@ -285,11 +293,11 @@ export const DisasterAiAssistant: React.FC = () => {
     ]);
   };
 
-  const samplePrompts = [
+  const samplePrompts: Array<{ title: string; prompt: string; detail: string; grounding?: GroundingMode }> = [
     { title: 'Earthquake safety', prompt: 'What are the primary structural evacuation protocols for an M7.5 earthquake?', detail: 'Immediate actions and safer locations' },
     { title: 'Volcanic ash exposure', prompt: 'What first aid should I give after someone breathes volcanic ash or gets ash in their eyes? Include immediate steps and symptoms that need urgent medical care.', detail: 'Protective steps and when to seek care' },
-    { title: 'Find nearby shelters', prompt: 'Locate nearest disaster relief shelters & critical healthcare hubs with Google Maps', detail: 'Use map grounding for local places' },
-    { title: 'Latest hazard advisory', prompt: 'Search latest live civil defense advisory for active Pacific Ring of Fire storms', detail: 'Search for current official updates' },
+    { title: 'Find nearby shelters', prompt: 'Locate nearest disaster relief shelters & critical healthcare hubs with Google Maps', detail: 'Use map grounding for local places', grounding: 'maps' },
+    { title: 'Latest hazard advisory', prompt: 'Search latest live civil defense advisory for active Pacific Ring of Fire storms', detail: 'Search for current official updates', grounding: 'search' },
   ];
 
   return (
@@ -526,10 +534,10 @@ export const DisasterAiAssistant: React.FC = () => {
             <p className="mt-0.5 text-[11px] text-slate-500">Choose a starting point or write your own question.</p>
           </div>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {samplePrompts.map(({ title, prompt, detail }) => (
+            {samplePrompts.map(({ title, prompt, detail, grounding }) => (
               <button
                 key={title}
-                onClick={() => handleSendMessage(prompt)}
+                onClick={() => handleSendMessage(prompt, grounding)}
                 className="group rounded-xl border border-slate-800 bg-slate-900/60 p-3 text-left transition hover:border-amber-400/40 hover:bg-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
               >
                 <span className="block text-xs font-semibold text-slate-200 group-hover:text-amber-200">{title}</span>
