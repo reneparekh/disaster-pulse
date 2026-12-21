@@ -19,6 +19,8 @@ import { MLHazardForecaster } from './components/MLHazardForecaster';
 import { GeospatialWorkbench } from './components/GeospatialWorkbench';
 import { DisastersNearMeHero } from './components/DisastersNearMeHero';
 import { NaturalLanguageSearchBar } from './components/NaturalLanguageSearchBar';
+import { SafetyConnections } from './components/SafetyConnections';
+import { AgencyMonitoringDashboard } from './components/AgencyMonitoringDashboard';
 import { ReportProblemModal } from './components/ReportProblemModal';
 import { DisasterEventCard } from './components/DisasterEventCard';
 import { TimeSeriesSlider } from './components/TimeSeriesSlider';
@@ -83,7 +85,8 @@ import {
   BatteryMedium,
   BatteryCharging,
   ZapOff,
-  Moon
+  Moon,
+  Users
 } from 'lucide-react';
 import { 
   triggerCriticalAlertHaptic, 
@@ -94,6 +97,22 @@ import {
 } from './utils/hapticsService';
 import { executeNaturalLanguageSearch } from './utils/naturalLanguageQueryParser';
 import { calculatePreciseDistanceKm } from './utils/geolocationUtils';
+
+function getOfflineDisasterSnapshot(): { events: CalamityEvent[]; savedAt: number | null } {
+  try {
+    const raw = localStorage.getItem('disaster_pulse_offline_events_v1');
+    if (!raw) return { events: INITIAL_DISASTER_EVENTS, savedAt: null };
+    const snapshot = JSON.parse(raw) as { events?: CalamityEvent[]; savedAt?: number };
+    if (!Array.isArray(snapshot.events) || !snapshot.events.every(event =>
+      typeof event?.id === 'string' &&
+      typeof event?.coordinates?.lat === 'number' &&
+      typeof event?.coordinates?.lng === 'number'
+    )) return { events: INITIAL_DISASTER_EVENTS, savedAt: null };
+    return { events: snapshot.events, savedAt: typeof snapshot.savedAt === 'number' ? snapshot.savedAt : null };
+  } catch {
+    return { events: INITIAL_DISASTER_EVENTS, savedAt: null };
+  }
+}
 
 export type TabView = 
   | 'map' 
@@ -126,12 +145,15 @@ const CALAMITY_CHIP_ICONS: Record<string, React.ElementType> = {
 };
 
 export default function App() {
-  const [events, setEvents] = useState<CalamityEvent[]>(INITIAL_DISASTER_EVENTS);
+  const [events, setEvents] = useState<CalamityEvent[]>(() => getOfflineDisasterSnapshot().events);
+  const [offlineSnapshotSavedAt, setOfflineSnapshotSavedAt] = useState<number | null>(() => getOfflineDisasterSnapshot().savedAt);
+  const [isOnline, setIsOnline] = useState<boolean>(() => typeof navigator === 'undefined' || navigator.onLine);
+  const [offlineSnapshotError, setOfflineSnapshotError] = useState(false);
   const [selectedEvent, setSelectedEvent] = useState<CalamityEvent | null>(INITIAL_DISASTER_EVENTS[0]);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isStoreReadinessOpen, setIsStoreReadinessOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<TabView>('map');
-  const [safetySubTab, setSafetySubTab] = useState<'assistant' | 'dispatch' | 'calculator'>('assistant');
+  const [safetySubTab, setSafetySubTab] = useState<'assistant' | 'dispatch' | 'calculator' | 'zones' | 'family' | 'agency'>('assistant');
   const [filterType, setFilterType] = useState<CalamityType | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [severityFilter, setSeverityFilter] = useState<'all' | 'CRITICAL' | 'HIGH'>('all');
@@ -193,6 +215,30 @@ export default function App() {
   });
 
   const previousRefreshIntervalRef = useRef<number>(30);
+
+  useEffect(() => {
+    const setOnline = () => setIsOnline(true);
+    const setOffline = () => setIsOnline(false);
+    window.addEventListener('online', setOnline);
+    window.addEventListener('offline', setOffline);
+    return () => {
+      window.removeEventListener('online', setOnline);
+      window.removeEventListener('offline', setOffline);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (events.length === 0) return;
+    const savedAt = Date.now();
+    try {
+      localStorage.setItem('disaster_pulse_offline_events_v1', JSON.stringify({ events, savedAt }));
+      setOfflineSnapshotSavedAt(savedAt);
+      setOfflineSnapshotError(false);
+    } catch (error) {
+      console.error('Unable to save the offline disaster snapshot:', error);
+      setOfflineSnapshotError(true);
+    }
+  }, [events]);
 
   // Live Feed Stats & Auto-Sync
   const [autoRefreshInterval, setAutoRefreshInterval] = useState<number>(() => {
@@ -357,6 +403,7 @@ export default function App() {
 
   // Ingest live USGS earthquakes & NASA EONET events
   const refreshLiveFeeds = async () => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
     setIsLoadingLive(true);
     try {
       const { events: mergedEvents, stats } = await fetchAllLiveDisasters();
@@ -823,6 +870,16 @@ export default function App() {
           </button>
         </div>
       </header>
+
+      {(!isOnline || offlineSnapshotError) && (
+        <div role="status" className="z-40 flex items-center justify-center gap-2 border-b border-amber-500/30 bg-amber-950/90 px-3 py-1.5 text-center text-[11px] text-amber-100">
+          {!isOnline && <>
+            <span className="font-bold">Offline mode</span>
+            <span>Showing saved incident data{offlineSnapshotSavedAt ? ` from ${new Date(offlineSnapshotSavedAt).toLocaleString()}` : ' and the built-in safety catalog'}.</span>
+          </>}
+          {offlineSnapshotError && <span className="text-rose-300">Could not update the offline incident cache; free device storage and retry.</span>}
+        </div>
+      )}
 
       {/* Main Viewport Container (Edge-to-Edge Spatial App Stage) */}
       <main className="flex-1 relative w-full h-full overflow-hidden">
@@ -1291,7 +1348,7 @@ export default function App() {
         {isSafetyTab && (
           <div className="h-full w-full overflow-y-auto p-4 sm:p-6 pb-28 max-w-5xl mx-auto space-y-4">
             {/* Safety Sub-Navigation Bar */}
-            <div className="flex items-center gap-2 p-1.5 rounded-2xl bg-slate-900 border border-slate-800 max-w-md mx-auto">
+            <div className="flex items-center gap-1 overflow-x-auto p-1.5 rounded-2xl bg-slate-900 border border-slate-800 max-w-3xl mx-auto">
               <button
                 onClick={() => setSafetySubTab('assistant')}
                 className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
@@ -1325,11 +1382,62 @@ export default function App() {
                 <Calculator className="w-3.5 h-3.5" />
                 <span>Calculator</span>
               </button>
+              <button
+                onClick={() => setSafetySubTab('zones')}
+                className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+                  safetySubTab === 'zones'
+                    ? 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <MapIcon className="w-3.5 h-3.5" />
+                <span>Safety Zones</span>
+              </button>
+              <button
+                onClick={() => setSafetySubTab('family')}
+                className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+                  safetySubTab === 'family'
+                    ? 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <Users className="w-3.5 h-3.5" />
+                <span>Family Check</span>
+              </button>
+              <button
+                onClick={() => setSafetySubTab('agency')}
+                className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+                  safetySubTab === 'agency'
+                    ? 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <Activity className="w-3.5 h-3.5" />
+                <span>Agency Monitor</span>
+              </button>
             </div>
 
             {safetySubTab === 'assistant' && <DisasterAiAssistant />}
             {safetySubTab === 'dispatch' && <EmergencyDispatchHub events={events} />}
             {safetySubTab === 'calculator' && <IntensityCalculator />}
+            {(safetySubTab === 'zones' || safetySubTab === 'family') && (
+              <SafetyConnections
+                mode={safetySubTab}
+                events={events}
+                userLocation={userLocation}
+                onSelectEvent={handleSelectEvent}
+              />
+            )}
+            {safetySubTab === 'agency' && (
+              <AgencyMonitoringDashboard
+                events={events}
+                feedStats={feedStats}
+                isOnline={isOnline}
+                isRefreshing={isLoadingLive}
+                onRefresh={refreshLiveFeeds}
+                onSelectEvent={handleSelectEvent}
+              />
+            )}
           </div>
         )}
       </main>

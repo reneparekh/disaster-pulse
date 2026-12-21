@@ -1,5 +1,5 @@
 // DISASTER PULSE Offline Service Worker
-const CACHE_NAME = 'crisiscommand-v1';
+const CACHE_NAME = 'disaster-pulse-v2';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -28,6 +28,24 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
+
+  if (event.request.mode === 'navigate') {
+    event.respondWith(
+      fetch(event.request)
+        .then((response) => {
+          if (response.ok) {
+            const clone = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', clone));
+          }
+          return response;
+        })
+        .catch(async () => (await caches.match('/index.html')) || new Response('Offline. Reconnect to load Disaster Pulse.', {
+          status: 503,
+          headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+        }))
+    );
+    return;
+  }
 
   // Network-first for dynamic live hazard proxy feed with cache fallback
   if (url.pathname.startsWith('/api/hazards/feed')) {

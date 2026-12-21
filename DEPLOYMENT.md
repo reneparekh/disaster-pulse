@@ -4,6 +4,14 @@
 
 The app needs the Express server running with `GEMINI_API_KEY` for `/api/chat`, `/api/transcribe`, and the hazards feed proxy.
 
+### Vercel
+1. Open the `disaster-pulseai` project in the Vercel dashboard.
+2. Go to **Settings → Environment Variables** and add `GEMINI_API_KEY` with your Google AI Studio API key. Select **Production** (and Preview/Development if those deployments need the assistant).
+3. Keep this key server-side: do not prefix it with `VITE_`, put it in frontend code, or commit it to the repository.
+4. Redeploy the latest deployment so the server receives the new variable.
+
+The chat and transcription endpoints return `503 AI_NOT_CONFIGURED` when the key is absent. This is a server configuration issue; changing the browser app cannot supply the secret.
+
 ### Option 1: Render (Easiest)
 1. Push this repo to GitHub/GitLab
 2. Go to [render.com](https://render.com) → New → Blueprint → connect repo (uses `render.yaml`)
