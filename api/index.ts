@@ -12,10 +12,17 @@ app.use(express.json({ limit: '30mb' }));
 
 // Lazy initialization of Gemini AI client
 let genAIClient: GoogleGenAI | null = null;
+class GeminiConfigurationError extends Error {
+  constructor() {
+    super('Gemini AI is not configured. Add GEMINI_API_KEY as a server-side environment variable in Vercel Project Settings, then redeploy.');
+    this.name = 'GeminiConfigurationError';
+  }
+}
+
 function getGenAIClient(): GoogleGenAI {
   if (genAIClient) return genAIClient;
   const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) throw new Error('GEMINI_API_KEY missing');
+  if (!apiKey) throw new GeminiConfigurationError();
   genAIClient = new GoogleGenAI({ apiKey });
   return genAIClient;
 }
@@ -95,6 +102,7 @@ app.post('/api/chat', async (req, res) => {
       history = [], 
       model = 'gemini-3.5-flash', 
       role = 'commander', 
+      responseLanguage = 'en',
       useSearch = false, 
       useMaps = false, 
       userLocation 
@@ -111,6 +119,8 @@ app.post('/api/chat', async (req, res) => {
     } else if (role === 'evacuation') {
       systemInstruction = 'You are the Civil Defense Evacuation Specialist. Guide to safe zones.';
     }
+    const languageNames = new Map([['en', 'English'], ['es', 'Spanish'], ['fr', 'French'], ['hi', 'Hindi'], ['ar', 'Arabic']]);
+    systemInstruction += ` Respond in ${languageNames.get(responseLanguage) || 'English'}. Preserve place names, official alert levels, and source names accurately.`;
     
     const config: any = { systemInstruction };
     
@@ -165,8 +175,12 @@ app.post('/api/chat', async (req, res) => {
       groundingSources, 
       modelUsed: targetModel 
     });
-  } catch (e: any) { 
-    return res.status(500).json({ error: e.message }); 
+  } catch (e: any) {
+    console.error('Chat error:', e);
+    if (e instanceof GeminiConfigurationError) {
+      return res.status(503).json({ error: e.message, code: 'AI_NOT_CONFIGURED' });
+    }
+    return res.status(500).json({ error: e?.message || 'Failed to generate a response.' });
   }
 });
 
@@ -188,8 +202,12 @@ app.post('/api/transcribe', async (req, res) => {
     });
     
     return res.json({ text: response.text?.trim() || '' });
-  } catch (e: any) { 
-    return res.status(500).json({ error: e.message }); 
+  } catch (e: any) {
+    console.error('Transcription error:', e);
+    if (e instanceof GeminiConfigurationError) {
+      return res.status(503).json({ error: e.message, code: 'AI_NOT_CONFIGURED' });
+    }
+    return res.status(500).json({ error: e?.message || 'Failed to transcribe audio.' });
   }
 });
 
