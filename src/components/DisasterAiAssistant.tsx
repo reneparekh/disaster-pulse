@@ -233,7 +233,20 @@ export const DisasterAiAssistant: React.FC = () => {
         }),
       });
 
-      const data = await res.json();
+      const responseText = await res.text();
+      let data: {
+        error?: string;
+        text?: string;
+        groundingSources?: ChatMessage['groundingSources'];
+      };
+      try {
+        data = JSON.parse(responseText);
+      } catch {
+        if (!res.ok) {
+          throw new Error(`AI server failed with HTTP ${res.status} and returned a non-JSON response. Check the Vercel deployment's Runtime Logs.`);
+        }
+        throw new Error('AI server returned an invalid response.');
+      }
 
       if (!res.ok) {
         throw new Error(data.error || 'Failed to receive Gemini response.');
