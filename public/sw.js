@@ -1,5 +1,5 @@
 // DISASTER PULSE Offline Service Worker
-const CACHE_NAME = 'disaster-pulse-v2';
+const CACHE_NAME = 'disaster-pulse-v3';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
