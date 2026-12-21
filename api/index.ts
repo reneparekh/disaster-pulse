@@ -2,6 +2,7 @@ import express from 'express';
 import { GoogleGenAI } from '@google/genai';
 import compression from 'compression';
 import cors from 'cors';
+import { GEMINI_QUOTA_ERROR_MESSAGE, isGeminiQuotaError } from '../gemini-errors';
 
 const app = express();
 
@@ -180,6 +181,9 @@ app.post('/api/chat', async (req, res) => {
     if (e instanceof GeminiConfigurationError) {
       return res.status(503).json({ error: e.message, code: 'AI_NOT_CONFIGURED' });
     }
+    if (isGeminiQuotaError(e)) {
+      return res.status(429).json({ error: GEMINI_QUOTA_ERROR_MESSAGE, code: 'AI_QUOTA_EXCEEDED' });
+    }
     return res.status(500).json({ error: e?.message || 'Failed to generate a response.' });
   }
 });
@@ -206,6 +210,9 @@ app.post('/api/transcribe', async (req, res) => {
     console.error('Transcription error:', e);
     if (e instanceof GeminiConfigurationError) {
       return res.status(503).json({ error: e.message, code: 'AI_NOT_CONFIGURED' });
+    }
+    if (isGeminiQuotaError(e)) {
+      return res.status(429).json({ error: GEMINI_QUOTA_ERROR_MESSAGE, code: 'AI_QUOTA_EXCEEDED' });
     }
     return res.status(500).json({ error: e?.message || 'Failed to transcribe audio.' });
   }

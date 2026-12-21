@@ -12,6 +12,8 @@ The app needs the Express server running with `GEMINI_API_KEY` for `/api/chat`, 
 
 The chat and transcription endpoints return `503 AI_NOT_CONFIGURED` when the key is absent. This is a server configuration issue; changing the browser app cannot supply the secret.
 
+Gemini `429` or `RESOURCE_EXHAUSTED` responses mean the selected model/project has reached its current quota or rate limit. Check [Google AI Studio rate limits](https://aistudio.google.com/rate-limit), enable billing or use a model with available quota, then retry after the reset. The app reports this as `429 AI_QUOTA_EXCEEDED`; it cannot increase provider quotas itself.
+
 ### Option 1: Render (Easiest)
 1. Push this repo to GitHub/GitLab
 2. Go to [render.com](https://render.com) → New → Blueprint → connect repo (uses `render.yaml`)

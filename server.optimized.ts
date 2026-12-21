@@ -5,6 +5,7 @@ import dotenv from 'dotenv';
 import path from 'path';
 import compression from 'compression';
 import cors from 'cors';
+import { GEMINI_QUOTA_ERROR_MESSAGE, isGeminiQuotaError } from './gemini-errors';
 
 dotenv.config();
 
@@ -167,6 +168,9 @@ app.post('/api/chat', async (req, res) => {
     if (error instanceof GeminiConfigurationError) {
       return res.status(503).json({ error: error.message, code: 'AI_NOT_CONFIGURED' });
     }
+    if (isGeminiQuotaError(error)) {
+      return res.status(429).json({ error: GEMINI_QUOTA_ERROR_MESSAGE, code: 'AI_QUOTA_EXCEEDED' });
+    }
     return res.status(500).json({ error: error?.message || 'Failed' });
   }
 });
@@ -187,6 +191,9 @@ app.post('/api/transcribe', async (req, res) => {
     console.error('Transcribe error:', error);
     if (error instanceof GeminiConfigurationError) {
       return res.status(503).json({ error: error.message, code: 'AI_NOT_CONFIGURED' });
+    }
+    if (isGeminiQuotaError(error)) {
+      return res.status(429).json({ error: GEMINI_QUOTA_ERROR_MESSAGE, code: 'AI_QUOTA_EXCEEDED' });
     }
     return res.status(500).json({ error: error?.message || 'Failed' });
   }
