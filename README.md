@@ -4,7 +4,7 @@
 
 # Disaster Pulse
 
-Disaster Pulse is a Vite/React disaster-monitoring app with live hazard feeds, a GIS map, location-based risk summaries, forecasts, analytics, evacuation planning, and a disaster assistant that supports Gemini, OpenAI, and Claude.
+Disaster Pulse is a Vite/React disaster-monitoring app with live hazard feeds, a GIS map, location-based risk summaries, forecasts, analytics, evacuation planning, and a Gemini-powered disaster assistant.
 
 ## Safety features
 
@@ -21,5 +21,5 @@ Disaster Pulse is a Vite/React disaster-monitoring app with live hazard feeds, a
 
 
 1. Install dependencies: `npm install`
-2. Set `GEMINI_API_KEY` in `.env.local` for Gemini, Maps grounding, and audio transcription. Add `OPENAI_API_KEY` and/or `ANTHROPIC_API_KEY` to enable those chat providers.
+2. Set `GEMINI_API_KEY` in `.env.local` to your Gemini API key.
 3. Run the app: `npm run dev`

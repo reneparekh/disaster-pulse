@@ -11,26 +11,6 @@ dotenv.config();
 
 const app = express();
 const PORT = process.env.PORT ? parseInt(process.env.PORT) : 3000;
-type ChatProvider = 'gemini' | 'openai' | 'anthropic';
-type GroundingSource = { title: string; uri: string; type: 'web' | 'map' };
-
-const DEFAULT_CHAT_MODELS: Record<ChatProvider, string> = {
-  gemini: 'gemini-3.5-flash',
-  openai: 'gpt-6-luna',
-  anthropic: 'claude-haiku-5-5',
-};
-
-const CHAT_MODELS: Record<ChatProvider, string[]> = {
-  gemini: ['gemini-3.5-flash', 'gemini-3.1-pro-preview', 'gemini-3.1-flash-lite'],
-  openai: ['gpt-6-luna', 'gpt-6.3-astra'],
-  anthropic: ['claude-haiku-5-5', 'claude-sonnet-5-5'],
-};
-
-const PROVIDER_LABELS: Record<ChatProvider, string> = {
-  gemini: 'Gemini',
-  openai: 'OpenAI',
-  anthropic: 'Claude',
-};
 
 app.get('/health', (req, res) => res.json({ status: 'ok', timestamp: new Date().toISOString() }));
 
@@ -52,178 +32,6 @@ function getGenAIClient(): GoogleGenAI {
   if (!apiKey) throw new GeminiConfigurationError();
   genAIClient = new GoogleGenAI({ apiKey });
   return genAIClient;
-}
-
-class ChatProviderError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-    readonly code: string,
-  ) {
-    super(message);
-    this.name = 'ChatProviderError';
-  }
-}
-
-function isChatProvider(value: unknown): value is ChatProvider {
-  return value === 'gemini' || value === 'openai' || value === 'anthropic';
-}
-
-function buildSystemInstruction(role: unknown, responseLanguage: unknown, useSearch: boolean): string {
-  let instruction = 'You are the Global Disaster Command Emergency Intelligence Core. Provide authoritative, concise, actionable disaster information.';
-  if (role === 'medic') {
-    instruction = 'You are the Chief Emergency Triage Medical Officer. Emphasize professional emergency response.';
-  } else if (role === 'evacuation') {
-    instruction = 'You are the Civil Defense Evacuation Specialist. Guide to safe zones.';
-  }
-  const languageNames = new Map([['en', 'English'], ['es', 'Spanish'], ['fr', 'French'], ['hi', 'Hindi'], ['ar', 'Arabic']]);
-  instruction += ` Respond in ${languageNames.get(responseLanguage as string) || 'English'}. Preserve place names, official alert levels, and source names accurately.`;
-  if (useSearch) {
-    instruction += ' Use web search for current or changing information, prioritize official emergency-management sources, and cite the sources used.';
-  }
-  return instruction;
-}
-
-async function readProviderResponse(response: Response, provider: Exclude<ChatProvider, 'gemini'>): Promise<any> {
-  const providerName = PROVIDER_LABELS[provider];
-  const responseText = await response.text();
-  let data: any;
-  try {
-    data = JSON.parse(responseText);
-  } catch {
-    throw new ChatProviderError(`${providerName} returned an invalid response (HTTP ${response.status}).`, 502, 'AI_PROVIDER_ERROR');
-  }
-
-  if (!response.ok) {
-    const error = data?.error;
-    const errorType = error?.type || error?.code;
-    if (response.status === 429 || errorType === 'rate_limit_error' || errorType === 'insufficient_quota') {
-      throw new ChatProviderError(
-        `${providerName} has reached its current usage limit. Check that provider's API usage and billing, or try again later.`,
-        429,
-        'AI_QUOTA_EXCEEDED',
-      );
-    }
-    if (response.status === 401 || response.status === 403) {
-      throw new ChatProviderError(
-        `${providerName} rejected its API key or account access. Check the server-side ${provider === 'openai' ? 'OPENAI_API_KEY' : 'ANTHROPIC_API_KEY'} setting.`,
-        502,
-        'AI_PROVIDER_AUTH_ERROR',
-      );
-    }
-    const detail = typeof error?.message === 'string' ? ` ${error.message}` : '';
-    throw new ChatProviderError(`${providerName} request failed (HTTP ${response.status}).${detail}`, 502, 'AI_PROVIDER_ERROR');
-  }
-
-  return data;
-}
-
-function normalizeWebSources(sources: unknown[]): GroundingSource[] {
-  const uniqueSources = new Map<string, GroundingSource>();
-  for (const source of sources) {
-    if (typeof source !== 'object' || source === null) continue;
-    const item = source as Record<string, unknown>;
-    const uri = typeof item.url === 'string' ? item.url : typeof item.uri === 'string' ? item.uri : '';
-    const title = typeof item.title === 'string' ? item.title : 'Web source';
-    try {
-      const parsed = new URL(uri);
-      if ((parsed.protocol === 'https:' || parsed.protocol === 'http:') && !uniqueSources.has(parsed.href)) {
-        uniqueSources.set(parsed.href, { title, uri: parsed.href, type: 'web' });
-      }
-    } catch {
-      continue;
-    }
-  }
-  return [...uniqueSources.values()];
-}
-
-async function generateOpenAIResponse(
-  model: string,
-  instruction: string,
-  history: Array<{ role: 'user' | 'assistant'; text: string }>,
-  message: string,
-  useSearch: boolean,
-): Promise<{ text: string; groundingSources: GroundingSource[] }> {
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) {
-    throw new ChatProviderError('OpenAI is not configured. Add OPENAI_API_KEY as a server-side environment variable, then redeploy.', 503, 'AI_NOT_CONFIGURED');
-  }
-  const response = await fetch('https://api.openai.com/v1/responses', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model,
-      instructions: instruction,
-      input: [
-        ...history.map(item => ({ role: item.role, content: item.text })),
-        { role: 'user', content: message },
-      ],
-      store: false,
-      ...(useSearch ? { tools: [{ type: 'web_search' }], include: ['web_search_call.action.sources'] } : {}),
-      max_output_tokens: 1200,
-    }),
-  });
-  const data = await readProviderResponse(response, 'openai');
-  const output = Array.isArray(data.output) ? data.output : [];
-  const textParts: string[] = [];
-  const sources: unknown[] = [];
-  if (typeof data.output_text === 'string') textParts.push(data.output_text);
-  for (const item of output) {
-    if (item.type === 'web_search_call' && Array.isArray(item.action?.sources)) sources.push(...item.action.sources);
-    if (item.type !== 'message' || !Array.isArray(item.content)) continue;
-    for (const block of item.content) {
-      if (block.type !== 'output_text') continue;
-      if (typeof block.text === 'string' && !data.output_text) textParts.push(block.text);
-      if (Array.isArray(block.annotations)) {
-        sources.push(...block.annotations.filter((annotation: any) => annotation.type === 'url_citation'));
-      }
-    }
-  }
-  const text = textParts.join('\n').trim();
-  if (!text) throw new ChatProviderError('OpenAI returned no response text.', 502, 'AI_PROVIDER_ERROR');
-  return { text, groundingSources: normalizeWebSources(sources) };
-}
-
-async function generateAnthropicResponse(
-  model: string,
-  instruction: string,
-  history: Array<{ role: 'user' | 'assistant'; text: string }>,
-  message: string,
-  useSearch: boolean,
-): Promise<{ text: string; groundingSources: GroundingSource[] }> {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) {
-    throw new ChatProviderError('Claude is not configured. Add ANTHROPIC_API_KEY as a server-side environment variable, then redeploy.', 503, 'AI_NOT_CONFIGURED');
-  }
-  const response = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'x-api-key': apiKey,
-      'anthropic-version': '2026-10-21',
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      model,
-      max_tokens: 1200,
-      system: instruction,
-      messages: [...history, { role: 'user', content: message }],
-      ...(useSearch ? { tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 3 }] } : {}),
-    }),
-  });
-  const data = await readProviderResponse(response, 'anthropic');
-  const blocks = Array.isArray(data.content) ? data.content : [];
-  const text = blocks
-    .filter((block: any) => block.type === 'text' && typeof block.text === 'string')
-    .map((block: any) => block.text)
-    .join('\n')
-    .trim();
-  const sources: unknown[] = [];
-  for (const block of blocks) {
-    if (block.type === 'web_search_tool_result' && Array.isArray(block.content)) sources.push(...block.content);
-    if (block.type === 'text' && Array.isArray(block.citations)) sources.push(...block.citations);
-  }
-  if (!text) throw new ChatProviderError('Claude returned no response text.', 502, 'AI_PROVIDER_ERROR');
-  return { text, groundingSources: normalizeWebSources(sources) };
 }
 
 interface FeedCache { timestamp: number; data: any; }
@@ -257,64 +65,28 @@ app.get('/api/hazards/feed', async (req, res) => {
 
 app.post('/api/chat', async (req, res) => {
   try {
-    const { message, history = [], role = 'commander', responseLanguage = 'en', useSearch = false, useMaps = false, userLocation } = req.body || {};
-    const providerValue = req.body?.provider ?? 'gemini';
-    if (typeof message !== 'string' || !message.trim()) return res.status(400).json({ error: 'Message required' });
-    if (!isChatProvider(providerValue)) return res.status(400).json({ error: 'Unsupported AI provider.' });
-
-    const provider = providerValue;
-    const model = req.body?.model ?? DEFAULT_CHAT_MODELS[provider];
-    if (typeof model !== 'string' || !CHAT_MODELS[provider].includes(model)) {
-      return res.status(400).json({ error: `Unsupported ${PROVIDER_LABELS[provider]} model.` });
-    }
-    if (useMaps && provider !== 'gemini') {
-      return res.status(400).json({ error: 'Google Maps grounding is currently available only with Gemini.' });
-    }
-
-    const systemInstruction = buildSystemInstruction(role, responseLanguage, Boolean(useSearch));
-    const normalizedHistory = Array.isArray(history)
-      ? history.slice(-12).flatMap((item: any) => {
-          if (typeof item?.text !== 'string' || (item.role !== 'user' && item.role !== 'model')) return [];
-          return [{ role: item.role === 'model' ? 'assistant' as const : 'user' as const, text: item.text }];
-        })
-      : [];
-
-    if (provider === 'openai' || provider === 'anthropic') {
-      const result = provider === 'openai'
-        ? await generateOpenAIResponse(model, systemInstruction, normalizedHistory, message, Boolean(useSearch))
-        : await generateAnthropicResponse(model, systemInstruction, normalizedHistory, message, Boolean(useSearch));
-      return res.json({ ...result, modelUsed: model, providerUsed: provider });
-    }
-
+    const { message, history = [], model = 'gemini-3.5-flash', role = 'commander', responseLanguage = 'en', useSearch = false, useMaps = false, userLocation } = req.body;
+    if (!message) return res.status(400).json({ error: 'Message required' });
     const ai = getGenAIClient();
+    let systemInstruction = 'You are the Global Disaster Command Emergency Intelligence Core. Provide authoritative, concise, actionable disaster information.';
+    if (role === 'medic') systemInstruction = 'You are the Chief Emergency Triage Medical Officer. Emphasize professional emergency response.';
+    else if (role === 'evacuation') systemInstruction = 'You are the Civil Defense Evacuation Specialist. Guide to safe zones.';
+    const languageNames = new Map([['en', 'English'], ['es', 'Spanish'], ['fr', 'French'], ['hi', 'Hindi'], ['ar', 'Arabic']]);
+    systemInstruction += ` Respond in ${languageNames.get(responseLanguage) || 'English'}. Preserve place names, official alert levels, and source names accurately.`;
     const config: any = { systemInstruction };
     if (useMaps) {
       config.tools = [{ googleMaps: {} }];
-      if (userLocation?.latitude && userLocation?.longitude) {
-        config.toolConfig = { retrievalConfig: { latLng: userLocation } };
-      }
-    } else if (useSearch) {
-      config.tools = [{ googleSearch: {} }];
-    }
-    const contents: any[] = normalizedHistory.map(item => ({
-      role: item.role === 'assistant' ? 'model' : 'user',
-      parts: [{ text: item.text }],
-    }));
+      if (userLocation?.latitude && userLocation?.longitude) config.toolConfig = { retrievalConfig: { latLng: userLocation } };
+    } else if (useSearch) config.tools = [{ googleSearch: {} }];
+    const contents: any[] = [];
+    for (const item of (history || []).slice(-12)) if (item.text && item.role) contents.push({ role: item.role === 'model' ? 'model' : 'user', parts: [{ text: item.text }] });
     contents.push({ role: 'user', parts: [{ text: message }] });
-    const response = await ai.models.generateContent({ model, contents, config });
+    const targetModel = model === 'gemini-3.1-pro-preview' ? 'gemini-3.1-pro-preview' : model === 'gemini-3.1-flash-lite' ? 'gemini-3.1-flash-lite' : 'gemini-3.5-flash';
+    const response = await ai.models.generateContent({ model: targetModel, contents, config });
     const chunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
-    const groundingSources = chunks.map((chunk: any) =>
-      chunk.web?.uri
-        ? { title: chunk.web.title || 'Web', uri: chunk.web.uri, type: 'web' }
-        : chunk.maps?.uri
-          ? { title: chunk.maps.title || 'Maps', uri: chunk.maps.uri, type: 'map' }
-          : null
-    ).filter(Boolean);
-    return res.json({ text: response.text || '', groundingSources, modelUsed: model, providerUsed: provider });
+    const groundingSources = chunks.map((c: any) => c.web?.uri ? { title: c.web.title||'Web', uri: c.web.uri, type:'web' } : c.maps?.uri ? { title: c.maps.title||'Maps', uri: c.maps.uri, type:'map' } : null).filter(Boolean);
+    return res.json({ text: response.text || '', groundingSources, modelUsed: targetModel });
   } catch (e: any) {
-    if (e instanceof ChatProviderError) {
-      return res.status(e.status).json({ error: e.message, code: e.code });
-    }
     if (e instanceof GeminiConfigurationError) {
       return res.status(503).json({ error: e.message, code: 'AI_NOT_CONFIGURED' });
     }
