@@ -274,7 +274,7 @@ export const DisasterAiAssistant: React.FC = () => {
 
   const samplePrompts = [
     { title: 'Earthquake safety', prompt: 'What are the primary structural evacuation protocols for an M7.5 earthquake?', detail: 'Immediate actions and safer locations' },
-    { title: 'Volcanic ash exposure', prompt: 'Emergency first-aid triage steps for volcanic ash inhalation & corneal burns', detail: 'Protective steps and when to seek care' },
+    { title: 'Volcanic ash exposure', prompt: 'What first aid should I give after someone breathes volcanic ash or gets ash in their eyes? Include immediate steps and symptoms that need urgent medical care.', detail: 'Protective steps and when to seek care' },
     { title: 'Find nearby shelters', prompt: 'Locate nearest disaster relief shelters & critical healthcare hubs with Google Maps', detail: 'Use map grounding for local places' },
     { title: 'Latest hazard advisory', prompt: 'Search latest live civil defense advisory for active Pacific Ring of Fire storms', detail: 'Search for current official updates' },
   ];
